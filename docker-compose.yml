@@ -1,0 +1,99 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: codesage_postgres
+    restart: always
+    environment:
+      POSTGRES_DB: codesage_db
+      POSTGRES_USER: codesage_user
+      POSTGRES_PASSWORD: codesage_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - codesage_network
+
+  chromadb:
+    image: chromadb/chroma:0.5.3
+    container_name: codesage_chromadb
+    restart: always
+    ports:
+      - "8000:8000"
+    volumes:
+      - chromadb_data:/chroma/chroma
+    networks:
+      - codesage_network
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: codesage_ollama
+    restart: always
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - codesage_network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: codesage_backend
+    restart: always
+    environment:
+      - DATABASE_URL=postgresql://codesage_user:codesage_password@postgres:5432/codesage_db
+      - CHROMADB_HOST=chromadb
+      - CHROMADB_PORT=8000
+      - OLLAMA_HOST=http://ollama:11434
+      - JWT_SECRET=super_secret_jwt_key_change_me_in_production_123456
+      - ACCESS_TOKEN_EXPIRE_MINUTES=60
+      - REFRESH_TOKEN_EXPIRE_DAYS=7
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - chromadb
+      - ollama
+    volumes:
+      - backend_repos:/app/repos
+    networks:
+      - codesage_network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: codesage_frontend
+    restart: always
+    depends_on:
+      - backend
+    networks:
+      - codesage_network
+
+  nginx:
+    image: nginx:alpine
+    container_name: codesage_nginx
+    restart: always
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - frontend
+      - backend
+    networks:
+      - codesage_network
+
+volumes:
+  postgres_data:
+  chromadb_data:
+  ollama_data:
+  backend_repos:
+
+networks:
+  codesage_network:
+    driver: bridge
