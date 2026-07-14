@@ -214,7 +214,7 @@ The entire workspace builds and runs with a single command. Below is every step 
 ### Step 2: Clone the Repository
 
 ```bash
-git clone https://github.com/<your-username>/codesageai.git
+git clone https://github.com/ryanmartin060708-code/codesageai.git
 cd codesageai
 ```
 
