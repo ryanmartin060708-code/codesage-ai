@@ -254,7 +254,7 @@ cd codesage-ai
 A `.env` file lets you override defaults without editing `docker-compose.yml`. Create it in the project root:
 
 ```bash
-# .env — place this in the clever-bohr/ root directory
+# .env — place this in the codesageai/ root directory
 
 # Database
 POSTGRES_DB=codesage_db
