@@ -1,446 +1,718 @@
-# CodeSage AI - Intelligent Code Reviews
+# CodeSage AI — Intelligent Code Reviews
 
-CodeSage AI is a production-ready, self-hosted code review and repository-aware chat assistant platform. It combines traditional static code analyzers (Pylint, Bandit, ESLint, Checkstyle, Semgrep) with local LLMs (via Ollama) and a ChromaDB-powered RAG search index to provide automated feedback on pull requests and code repositories.
+> An AI-powered, self-hosted code review platform combining static analysis engines (Pylint, Bandit, ESLint, Checkstyle, Semgrep) with local LLMs via Ollama and a ChromaDB RAG index to deliver automated security, quality, and architecture reviews for GitHub repositories and pull requests.
 
 ---
 
-## 🏗️ Architecture Layout
+## Table of Contents
 
-The platform uses a clean architecture with isolated frontend (Next.js), backend API service (FastAPI), database (PostgreSQL), vector database (ChromaDB), and local LLM (Ollama), routed via an Nginx reverse proxy.
+1. [Features](#-features)
+2. [Architecture](#-architecture)
+3. [Tech Stack](#-tech-stack)
+4. [File Structure](#-file-structure)
+5. [Prerequisites](#-prerequisites)
+6. [Running with Docker (Recommended)](#-running-with-docker-recommended)
+7. [Running Manually (Without Docker)](#-running-manually-without-docker)
+8. [Environment Variables](#-environment-variables)
+9. [Pulling Ollama Models](#-pulling-ollama-models)
+10. [Scoring Algorithm](#-scoring-algorithm)
+11. [API Reference](#-api-reference)
+12. [Running Tests](#-running-tests)
+13. [Troubleshooting](#-troubleshooting)
+
+---
+
+## ✨ Features
+
+| Feature | Description |
+|---|---|
+| **Repository Review** | Paste a GitHub URL — CodeSage clones it, detects language, and runs a full scan |
+| **Static Analysis** | Pylint, Bandit, ESLint, Checkstyle, Semgrep adapters run in parallel |
+| **AI Review Engine** | Local LLM (Ollama) reviews each file for security, SOLID, design, performance |
+| **PR Diff Review** | Paste raw `git diff` output and get inline line-level AI comments |
+| **Scoring System** | Security / Quality / Maintainability / Testing scored 0–100 |
+| **RAG Code Chat** | Ask questions about any repo — context retrieved from ChromaDB vector index |
+| **Test Generator** | AI generates unit tests for Python, Java, and JavaScript |
+| **Admin Panel** | User management, system analytics, and audit logs |
+| **JWT Auth** | Register / login / refresh tokens with role-based access (user / admin) |
+
+---
+
+## 🏗️ Architecture
 
 ```
                   ┌──────────────┐
                   │  Web Browser │
                   └──────┬───────┘
-                         │ (HTTP / WS)
+                         │  HTTP :80
                          ▼
                   ┌──────────────┐
                   │ Nginx Proxy  │
                   └──────┬───────┘
           ┌──────────────┴──────────────┐
-          │ (/)                         │ (/api/v1/)
+          │  /  (frontend)              │  /api/v1/  (backend)
           ▼                             ▼
    ┌─────────────┐               ┌─────────────┐
-   │ Next.js UI  │               │ FastAPI App │
+   │ Next.js 15  │               │  FastAPI    │
+   │  :3000      │               │  :8000      │
    └─────────────┘               └──────┬──────┘
                                         │
-             ┌───────────┬──────────────┼──────────────┐
-             ▼           ▼              ▼              ▼
-       ┌──────────┐┌───────────┐ ┌─────────────┐┌──────────────┐
-       │ Postgres ││ ChromaDB  │ │ Local Git   ││ Ollama LLM   │
-       │ (Data)   ││ (Vectors) │ │ (Codebases)││ (AI Engine)  │
-       └──────────┘└───────────┘ └─────────────┘└──────────────┘
+          ┌──────────┬───────────────────┼────────────────┐
+          ▼          ▼                   ▼                ▼
+   ┌──────────┐ ┌───────────┐    ┌─────────────┐  ┌──────────────┐
+   │ Postgres │ │ ChromaDB  │    │  /app/repos │  │  Ollama LLM  │
+   │  :5432   │ │  :8000    │    │  (cloned)   │  │  :11434      │
+   └──────────┘ └───────────┘    └─────────────┘  └──────────────┘
 ```
 
 ---
 
 ## 🛠️ Tech Stack
 
-- **Frontend**: Next.js 15 (App Router), TypeScript, Tailwind CSS, TanStack React Query, Zustand.
-- **Backend**: FastAPI, SQLAlchemy (v2), Alembic, Pydantic, GitPython.
-- **Static Analyzers**: Pylint, Bandit, ESLint, Checkstyle, Semgrep.
-- **Vector DB / RAG**: ChromaDB, nomic-embed-text embeddings.
-- **AI Models**: Qwen 2.5 Coder / DeepSeek Coder.
-- **Proxy & Server**: Nginx, Docker, Docker Compose.
+| Layer | Technology |
+|---|---|
+| Frontend | Next.js 15, TypeScript, Tailwind CSS, TanStack React Query, Zustand |
+| Backend | FastAPI, Python 3.12, SQLAlchemy v2, Alembic, Pydantic v2, GitPython |
+| Database | PostgreSQL 15 |
+| Vector DB | ChromaDB 0.5 |
+| AI / LLM | Ollama, Qwen 2.5 Coder (7B), nomic-embed-text |
+| Static Analysis | Pylint, Bandit, ESLint, Checkstyle, Semgrep |
+| Auth | JWT + Refresh Tokens, bcrypt |
+| Infrastructure | Docker, Docker Compose, Nginx |
+| CI/CD | GitHub Actions |
 
 ---
 
 ## 📁 File Structure
 
 ```
-codesageai/
-├── docker-compose.yml
-├── nginx.conf
+codesageai/                           ← Project root
+├── docker-compose.yml                ← All services definition
+├── nginx.conf                        ← Reverse proxy config
 ├── README.md
 │
 ├── .github/
 │   └── workflows/
-│       └── ci.yml
+│       └── ci.yml                    ← CI pipeline (lint + test + build)
 │
-├── backend/
-│   ├── alembic.ini
+├── backend/                          ← FastAPI backend service
 │   ├── Dockerfile
 │   ├── requirements.txt
+│   ├── alembic.ini                   ← Alembic config
 │   │
-│   ├── alembic/
+│   ├── alembic/                      ← Database migrations
 │   │   ├── env.py
 │   │   ├── script.py.mako
 │   │   └── versions/
-│   │       └── 0001_initial.py
+│   │       └── 0001_initial.py       ← Initial schema migration
 │   │
 │   └── app/
-│       ├── main.py
+│       ├── main.py                   ← FastAPI app entry point
 │       │
-│       ├── ai/
-│       │   ├── __init__.py
-│       │   ├── ollama_client.py       ← Ollama LLM interface
-│       │   ├── prompts.py             ← Review prompt templates
-│       │   ├── rag_service.py         ← ChromaDB RAG + embeddings
-│       │   └── review_pipeline.py     ← AI analysis pipeline
+│       ├── core/                     ← Config, DB session, security
+│       │   ├── config.py             ← Pydantic settings (env vars)
+│       │   ├── database.py           ← SQLAlchemy engine + session
+│       │   └── security.py           ← JWT encode/decode, bcrypt
 │       │
-│       ├── analyzers/
-│       │   ├── __init__.py
-│       │   ├── base.py                ← Abstract analyzer base
-│       │   ├── bandit.py              ← Python security scanner
-│       │   ├── checkstyle.py          ← Java style checker
-│       │   ├── eslint.py              ← JS/TS linter
-│       │   ├── pylint.py              ← Python linter
-│       │   └── semgrep.py             ← Universal SAST scanner
+│       ├── models/                   ← SQLAlchemy ORM models
+│       │   ├── base.py               ← Aggregated import for Alembic
+│       │   ├── user.py
+│       │   ├── repository.py
+│       │   ├── review.py
+│       │   ├── finding.py            ← ReviewFinding + PullRequestReview
+│       │   ├── chat.py               ← ChatSession + ChatMessage
+│       │   └── audit.py              ← AuditLog
 │       │
-│       ├── api/
-│       │   ├── deps.py                ← JWT auth dependencies
+│       ├── schemas/                  ← Pydantic request/response schemas
+│       │   ├── user.py
+│       │   ├── repository.py
+│       │   ├── review.py
+│       │   ├── finding.py
+│       │   ├── chat.py
+│       │   └── admin.py
+│       │
+│       ├── repositories/             ← Database abstraction (CRUD) layer
+│       │   ├── base.py               ← Generic BaseRepository[T]
+│       │   ├── user.py
+│       │   ├── repository.py
+│       │   ├── review.py
+│       │   └── chat.py
+│       │
+│       ├── api/                      ← HTTP route handlers
+│       │   ├── deps.py               ← JWT auth dependencies
 │       │   └── v1/
-│       │       ├── __init__.py
-│       │       ├── admin.py
-│       │       ├── auth.py
-│       │       ├── chat.py
-│       │       ├── pull_requests.py
-│       │       ├── repositories.py
-│       │       └── reviews.py
+│       │       ├── __init__.py       ← Assembles all sub-routers
+│       │       ├── auth.py           ← /auth/*
+│       │       ├── repositories.py   ← /repositories/*
+│       │       ├── reviews.py        ← /reviews/*
+│       │       ├── pull_requests.py  ← /pull-requests/*
+│       │       ├── chat.py           ← /chat/*
+│       │       └── admin.py          ← /admin/*
 │       │
-│       ├── core/
-│       │   ├── config.py              ← Pydantic settings
-│       │   ├── database.py            ← SQLAlchemy session
-│       │   └── security.py            ← JWT + bcrypt helpers
+│       ├── services/                 ← Core business logic
+│       │   ├── cloner.py             ← Git clone + language detection
+│       │   ├── diff_parser.py        ← Unified diff hunk parser
+│       │   ├── review_orchestrator.py← Runs analyzers + AI + scores
+│       │   └── scoring.py            ← 0-100 scoring formula
 │       │
-│       ├── models/
-│       │   ├── audit.py
-│       │   ├── base.py
-│       │   ├── chat.py
-│       │   ├── finding.py
-│       │   ├── repository.py
-│       │   ├── review.py
-│       │   └── user.py
+│       ├── analyzers/                ← Static analysis adapters
+│       │   ├── base.py               ← Abstract BaseAnalyzer
+│       │   ├── pylint.py             ← Python linter
+│       │   ├── bandit.py             ← Python security scanner
+│       │   ├── eslint.py             ← JS/TS linter
+│       │   ├── checkstyle.py         ← Java style checker
+│       │   ├── semgrep.py            ← Universal SAST scanner
+│       │   └── __init__.py
 │       │
-│       ├── repositories/              ← DB abstraction layer
-│       │   ├── base.py
-│       │   ├── chat.py
-│       │   ├── repository.py
-│       │   ├── review.py
-│       │   └── user.py
+│       ├── ai/                       ← AI engine & RAG
+│       │   ├── ollama_client.py      ← Ollama REST client
+│       │   ├── prompts.py            ← Review prompt templates
+│       │   ├── review_pipeline.py    ← File chunking + LLM review
+│       │   ├── rag_service.py        ← ChromaDB embeddings + query
+│       │   └── __init__.py
 │       │
-│       ├── schemas/                   ← Pydantic request/response
-│       │   ├── admin.py
-│       │   ├── chat.py
-│       │   ├── finding.py
-│       │   ├── repository.py
-│       │   ├── review.py
-│       │   └── user.py
+│       ├── workers/
+│       │   └── tasks.py              ← Background task runner
 │       │
-│       ├── services/
-│       │   ├── cloner.py              ← Git clone + language detect
-│       │   ├── diff_parser.py         ← Git diff/patch parser
-│       │   ├── review_orchestrator.py ← Combined review runner
-│       │   └── scoring.py             ← 0-100 score calculator
-│       │
-│       ├── tests/
-│       │   ├── conftest.py
-│       │   ├── test_analyzers.py
-│       │   └── test_auth.py
-│       │
-│       └── workers/
-│           └── tasks.py               ← Background task runner
+│       └── tests/
+│           ├── conftest.py           ← SQLite test DB + fixtures
+│           ├── test_auth.py          ← Auth endpoint tests
+│           └── test_analyzers.py     ← Scoring logic tests
 │
-└── frontend/
+└── frontend/                         ← Next.js 15 frontend
     ├── Dockerfile
     ├── package.json
-    ├── postcss.config.js
-    ├── tailwind.config.ts
     ├── tsconfig.json
+    ├── tailwind.config.ts
+    ├── postcss.config.js
     │
-    ├── app/
-    │   ├── globals.css
-    │   ├── layout.tsx
-    │   ├── page.tsx                   ← Root redirect
-    │   ├── providers.tsx
+    ├── app/                          ← Next.js App Router
+    │   ├── globals.css               ← Design tokens + glassmorphism
+    │   ├── layout.tsx                ← Root layout (Navbar + Providers)
+    │   ├── page.tsx                  ← Root redirect (→ /dashboard)
+    │   ├── providers.tsx             ← QueryClient + Auth hydration
     │   │
-    │   ├── admin/
-    │   │   └── page.tsx
-    │   ├── chat/
-    │   │   └── [repoId]/
-    │   │       └── page.tsx
-    │   ├── dashboard/
-    │   │   └── page.tsx
-    │   ├── login/
-    │   │   └── page.tsx
-    │   ├── register/
-    │   │   └── page.tsx
+    │   ├── login/page.tsx
+    │   ├── register/page.tsx
+    │   ├── dashboard/page.tsx        ← Stats + charts overview
     │   ├── repositories/
-    │   │   ├── page.tsx
+    │   │   ├── page.tsx              ← Import + list repositories
     │   │   └── [id]/
-    │   │       ├── page.tsx
-    │   │       └── diff/
-    │   │           └── page.tsx       ← PR diff review
-    │   └── reviews/
-    │       └── [id]/
-    │           └── page.tsx
+    │   │       ├── page.tsx          ← Repo detail + review history
+    │   │       └── diff/page.tsx     ← PR diff review form
+    │   ├── reviews/
+    │   │   └── [id]/page.tsx         ← Review report + findings table
+    │   ├── chat/
+    │   │   └── [repoId]/page.tsx     ← RAG chat interface
+    │   └── admin/page.tsx            ← Admin console
     │
     ├── components/
     │   ├── Navbar.tsx
     │   └── Sidebar.tsx
     │
     ├── hooks/
-    │   └── useQueries.ts              ← React Query hooks
+    │   └── useQueries.ts             ← All React Query hooks
     │
     ├── services/
-    │   └── api.ts                     ← Axios client + interceptors
+    │   └── api.ts                    ← Axios client + auto token refresh
     │
     └── store/
-        └── authStore.ts               ← Zustand auth state
+        └── authStore.ts              ← Zustand JWT auth state
 ```
 
 ---
 
-## 🚀 Getting Started (Docker Compose)
+## 📋 Prerequisites
 
-The entire workspace builds and runs with a single command. Below is every step needed to get CodeSage AI running on your device, from prerequisites to first login.
+Before running CodeSage AI, make sure you have the following installed:
 
-### Step 1: Install Prerequisites
+| Tool | Minimum Version | Download |
+|---|---|---|
+| Docker Desktop | 24.x | https://docs.docker.com/get-docker/ |
+| Docker Compose | v2.x (included in Docker Desktop) | Bundled with Docker Desktop |
+| Git | Any recent version | https://git-scm.com/ |
 
-1. **Install Docker Desktop** (includes Docker Compose):
-   - Windows/Mac: [Download Docker Desktop](https://docs.docker.com/get-docker/)
-   - Linux: [Install Docker Engine](https://docs.docker.com/engine/install/) + [Docker Compose plugin](https://docs.docker.com/compose/install/)
-2. **Verify installation** by running:
-   ```bash
-   docker --version
-   docker compose version
-   ```
-3. **Install Git** if you don't already have it:
-   - [Git for Windows](https://git-scm.com/download/win)
-   - Mac: `brew install git`
-   - Linux: `sudo apt install git`
-4. Ensure you have at least **8GB of free RAM** and **10GB of free disk space** (local LLMs and vector indexes are storage/memory intensive).
+> **Windows users**: Enable WSL2 backend in Docker Desktop settings for best performance.
 
-### Step 2: Clone the Repository
+> **RAM**: Ollama with `qwen2.5-coder:7b` requires at least **8 GB free RAM**. Use the 1.5B model for machines with 4 GB RAM (see [Pulling Ollama Models](#-pulling-ollama-models)).
+
+---
+
+## 🐳 Running with Docker (Recommended)
+
+This is the simplest way to run the entire stack with one command.
+
+### Step 1 — Clone the repository
 
 ```bash
-git clone https://github.com/ryanmartin060708-code/codesage-ai.git
-cd codesageai
+git clone https://github.com/your-username/codesage-ai.git
+cd codesage-ai
 ```
 
-### Step 3: Configure Environment Variables
+### Step 2 — (Optional) Create a `.env` file
 
-1. Copy the example environment file (create one if it doesn't exist yet):
-   ```bash
-   cp .env.example .env
-   ```
-2. Open `.env` in your editor and set the required values, for example:
-   ```env
-   # Database
-   POSTGRES_USER=codesage
-   POSTGRES_PASSWORD=change_me
-   POSTGRES_DB=codesage_db
+A `.env` file lets you override defaults without editing `docker-compose.yml`. Create it in the project root:
 
-   # Backend
-   SECRET_KEY=replace_with_a_random_secret
-   ACCESS_TOKEN_EXPIRE_MINUTES=60
+```bash
+# .env — place this in the clever-bohr/ root directory
 
-   # Ollama models
-   OLLAMA_CODE_MODEL=qwen2.5-coder:7b
-   OLLAMA_EMBED_MODEL=nomic-embed-text
-   ```
-3. Save the file.
+# Database
+POSTGRES_DB=codesage_db
+POSTGRES_USER=codesage_user
+POSTGRES_PASSWORD=codesage_password
 
-### Step 4: Build and Launch All Services
+# JWT — CHANGE THIS in production
+JWT_SECRET=your_very_long_random_secret_key_here
 
-From the project root directory, run:
+# Ollama models — change model size here if needed
+OLLAMA_MODEL=qwen2.5-coder:7b
+OLLAMA_EMBEDDING_MODEL=nomic-embed-text
+
+# Token expiry
+ACCESS_TOKEN_EXPIRE_MINUTES=60
+REFRESH_TOKEN_EXPIRE_DAYS=7
+```
+
+### Step 3 — Build and start all containers
+
 ```bash
 docker compose up --build
 ```
-This builds and starts the following containers:
-- **`postgres`**: Storage for user metadata, files, findings and history.
-- **`chromadb`**: Core vector store database.
-- **`ollama`**: Runs local LLMs with GPU/CPU acceleration.
-- **`backend`**: FastAPI endpoints and worker tasks executor.
-- **`frontend`**: Next.js 15 UI client.
-- **`nginx`**: Routes frontend to `http://localhost/` and backend to `http://localhost/api/v1/`.
 
-To run everything in the background (detached mode) instead:
-```bash
-docker compose up --build -d
+> First run takes **5–15 minutes** to build Docker images. Subsequent starts are much faster.
+
+Expected output when everything is healthy:
+```
+codesage_postgres   | database system is ready to accept connections
+codesage_chromadb   | Application startup complete.
+codesage_backend    | INFO:     Application startup complete.
+codesage_frontend   | ✓ Ready on http://localhost:3000
+codesage_nginx      | nginx: [notice] start worker processes
 ```
 
-### Step 5: Pull the Required Ollama Models
+### Step 4 — Pull Ollama models (first run only)
 
-Ollama starts automatically inside Docker, but the models need to be pulled once. You can either let the backend pull them dynamically in the background, or pull them manually:
+After the containers are running, pull the required AI models into the Ollama container:
+
 ```bash
-docker compose exec ollama ollama pull qwen2.5-coder:7b
-docker compose exec ollama ollama pull nomic-embed-text
-```
-> You can change the default code model in `.env` (e.g. to `deepseek-coder`), just make sure to pull the matching model name.
+# Pull the coding LLM (7B — recommended)
+docker exec -it codesage_ollama ollama pull qwen2.5-coder:7b
 
-### Step 6: Run Database Migrations
-
-Once the `postgres` and `backend` containers are up, apply the Alembic migrations:
-```bash
-docker compose exec backend alembic upgrade head
+# Pull the embedding model (required for RAG chat)
+docker exec -it codesage_ollama ollama pull nomic-embed-text
 ```
 
-### Step 7: Access the Application
+> This downloads ~4–5 GB of model weights. Run it once; they persist in the `ollama_data` Docker volume.
 
-- **Frontend UI**: [http://localhost](http://localhost)
-- **Backend Swagger Docs**: [http://localhost/docs](http://localhost/docs)
-- **OpenAPI JSON**: [http://localhost/openapi.json](http://localhost/openapi.json)
+### Step 5 — Open the app
 
-### Step 8: Create Your Admin Account
+| Service | URL |
+|---|---|
+| **Web App (UI)** | http://localhost |
+| **API (Swagger)** | http://localhost/docs |
+| **OpenAPI JSON** | http://localhost/openapi.json |
 
-1. Go to `http://localhost/register`.
-2. Register a new user — **the first user created automatically becomes the admin**.
-3. Log in at `http://localhost/login` using the credentials you just created.
+### Step 6 — Register your account
 
-### Step 9: Import a Repository and Run a Review
+1. Navigate to `http://localhost/register`
+2. Create an account — the **first registered user automatically becomes Admin**
+3. Log in and start importing repositories
 
-1. From the dashboard, add a new repository via **`POST /api/v1/repositories/`** (or through the UI) — this clones the repo on the backend.
-2. Trigger a full review scan via **`POST /api/v1/reviews/{repo_id}`**, or upload a raw git diff to **`POST /api/v1/pull-requests/{repo_id}/review`** for inline PR review.
-3. Open a RAG chat session on the repository via **`POST /api/v1/chat/sessions`** to ask questions about the codebase.
+### Stopping the stack
 
-### Step 10: Stopping / Restarting the Stack
+```bash
+# Stop all containers (keeps data volumes)
+docker compose down
 
-- Stop all services (keep data):
-  ```bash
-  docker compose down
-  ```
-- Stop and remove all data volumes (fresh start):
-  ```bash
-  docker compose down -v
-  ```
-- Restart after changes to code:
-  ```bash
-  docker compose up --build
-  ```
+# Stop and delete all data volumes (full reset)
+docker compose down -v
+```
 
 ---
 
-## 🛡️ Static & AI Scoring Algorithm
+## 🔧 Running Manually (Without Docker)
 
-For every review, CodeSage AI computes quality indexes from `0` (vulnerable) to `100` (clean) based on finding counts and weights:
-- **Critical Severity**: -15 points per finding
-- **High Severity**: -10 points per finding
-- **Medium Severity**: -5 points per finding
-- **Low Severity**: -2 points per finding
+Use this approach for local development with hot-reloading.
 
-Category mapping is used to compute component metrics:
-- **Security Score**: Deducts points from security findings.
-- **Testing Score**: Deducts points from test file issues.
-- **Maintainability Score**: Deducts points from SOLID/design pattern alerts.
-- **Quality Score**: Deducts points from performance, readability, or docstring gaps.
+### Prerequisites (Manual Mode)
 
-Overall Score formula:
-$$\text{Overall} = (\text{Security} \times 0.40) + (\text{Maintainability} \times 0.30) + (\text{Quality} \times 0.20) + (\text{Testing} \times 0.10)$$
+Install the following on your machine:
 
----
-
-## 📖 API Documentation
-
-FastAPI exports comprehensive Swagger documentation. Once the backend is running, visit:
-- Swagger Interactive documentation: `http://localhost/docs`
-- OpenAPI JSON structure: `http://localhost/openapi.json`
-
-### Key Routes
-- **`POST /api/v1/auth/register`**: Register new user (First user becomes admin).
-- **`POST /api/v1/auth/login`**: Authenticate and retrieve JWT Access/Refresh tokens.
-- **`POST /api/v1/repositories/`**: Import new GitHub repository (clones repo on backend).
-- **`POST /api/v1/reviews/{repo_id}`**: Enqueue background repository review scan.
-- **`POST /api/v1/pull-requests/{repo_id}/review`**: Upload raw git diff block for inline line-comment PR review analysis.
-- **`POST /api/v1/chat/sessions`**: Create a new repository RAG chat thread.
+| Tool | Notes |
+|---|---|
+| Python 3.12 | https://www.python.org/downloads/ |
+| Node.js 20 | https://nodejs.org/ |
+| PostgreSQL 15 | https://www.postgresql.org/download/ |
+| Ollama | https://ollama.com/download |
+| Java 17+ JRE | For Checkstyle (Java analysis). https://adoptium.net/ |
+| Git | For repository cloning |
 
 ---
 
-## 🧪 Testing
+### Backend Setup
 
-Run backend pytest suites locally:
+#### 1. Create a PostgreSQL database
+
+```bash
+# Connect to postgres
+psql -U postgres
+
+# Inside psql
+CREATE DATABASE codesage_db;
+CREATE USER codesage_user WITH PASSWORD 'codesage_password';
+GRANT ALL PRIVILEGES ON DATABASE codesage_db TO codesage_user;
+\q
+```
+
+#### 2. Install Python dependencies
+
 ```bash
 cd backend
-pytest app/tests/
+
+# Create virtual environment
+python -m venv venv
+
+# Activate it
+# On Windows:
+venv\Scripts\activate
+# On macOS/Linux:
+source venv/bin/activate
+
+# Install packages
+pip install -r requirements.txt
+
+# Also install test packages
+pip install pytest httpx
+```
+
+#### 3. Create a `.env` file inside the `backend/` folder
+
+```bash
+# backend/.env
+DATABASE_URL=postgresql://codesage_user:codesage_password@localhost:5432/codesage_db
+CHROMADB_HOST=localhost
+CHROMADB_PORT=8000
+OLLAMA_HOST=http://localhost:11434
+OLLAMA_MODEL=qwen2.5-coder:7b
+OLLAMA_EMBEDDING_MODEL=nomic-embed-text
+JWT_SECRET=your_very_long_random_secret_key_here
+ACCESS_TOKEN_EXPIRE_MINUTES=60
+REFRESH_TOKEN_EXPIRE_DAYS=7
+REPOS_DIR=./repos
+CHECKSTYLE_JAR_PATH=/opt/checkstyle/checkstyle.jar
+```
+
+#### 4. Install static analysis tools
+
+```bash
+# Python analyzers (already in requirements.txt, but confirm)
+pip install pylint bandit semgrep
+
+# ESLint (requires Node.js)
+npm install -g eslint @typescript-eslint/parser @typescript-eslint/eslint-plugin
+
+# Checkstyle (Java)
+mkdir -p /opt/checkstyle
+curl -L -o /opt/checkstyle/checkstyle.jar \
+  https://github.com/checkstyle/checkstyle/releases/download/checkstyle-10.15.0/checkstyle-10.15.0-all.jar
+```
+
+#### 5. Run database migrations
+
+```bash
+# Inside backend/ with venv activated
+alembic upgrade head
+```
+
+#### 6. Start ChromaDB (in a separate terminal)
+
+```bash
+pip install chromadb
+chroma run --host localhost --port 8000
+```
+
+#### 7. Start Ollama (in a separate terminal)
+
+```bash
+# Download and install Ollama from https://ollama.com/download
+# Then pull models:
+ollama pull qwen2.5-coder:7b
+ollama pull nomic-embed-text
+
+# Ollama starts automatically as a background service after installation
+# Verify it's running:
+ollama list
+```
+
+#### 8. Start the FastAPI backend
+
+```bash
+# Inside backend/ with venv activated
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+Backend is now running at: `http://localhost:8000`
+Swagger docs at: `http://localhost:8000/docs`
+
+---
+
+### Frontend Setup
+
+#### 1. Install dependencies
+
+```bash
+cd frontend
+npm install --legacy-peer-deps
+```
+
+#### 2. Start the development server
+
+```bash
+npm run dev
+```
+
+Frontend is now running at: `http://localhost:3000`
+
+> **Note**: In manual mode, the frontend calls the backend directly at `localhost:8000`. You may need to update the `baseURL` in `frontend/services/api.ts` if ports differ from defaults.
+
+---
+
+## 🔑 Environment Variables
+
+All backend settings are controlled by environment variables. Here is the full reference:
+
+| Variable | Default | Description |
+|---|---|---|
+| `DATABASE_URL` | `postgresql://...@localhost:5432/codesage_db` | PostgreSQL connection string |
+| `CHROMADB_HOST` | `localhost` | ChromaDB host |
+| `CHROMADB_PORT` | `8000` | ChromaDB port |
+| `OLLAMA_HOST` | `http://localhost:11434` | Ollama base URL |
+| `OLLAMA_MODEL` | `qwen2.5-coder:7b` | LLM model name for code review |
+| `OLLAMA_EMBEDDING_MODEL` | `nomic-embed-text` | Embedding model for RAG indexing |
+| `JWT_SECRET` | *(set this!)* | Secret key for signing JWT tokens |
+| `JWT_ALGORITHM` | `HS256` | JWT signing algorithm |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `60` | Access token lifetime in minutes |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh token lifetime in days |
+| `REPOS_DIR` | `/app/repos` | Directory where repos are cloned |
+| `CHECKSTYLE_JAR_PATH` | `/opt/checkstyle/checkstyle.jar` | Path to Checkstyle JAR file |
+
+---
+
+## 🤖 Pulling Ollama Models
+
+CodeSage uses two Ollama models:
+
+| Model | Purpose | Size | RAM Required |
+|---|---|---|---|
+| `qwen2.5-coder:7b` | Code review + PR analysis | ~4.5 GB | 8 GB+ |
+| `qwen2.5-coder:1.5b` | Lighter alternative | ~1 GB | 4 GB+ |
+| `deepseek-coder:6.7b` | Alternative coder model | ~4 GB | 8 GB+ |
+| `nomic-embed-text` | RAG vector embeddings | ~274 MB | Any |
+
+**To switch models**, set `OLLAMA_MODEL` in your `.env` or `docker-compose.yml`:
+
+```bash
+# Example: use the lighter 1.5B model
+OLLAMA_MODEL=qwen2.5-coder:1.5b
+```
+
+Then pull the model in Docker:
+```bash
+docker exec -it codesage_ollama ollama pull qwen2.5-coder:1.5b
+```
+
+Or locally:
+```bash
+ollama pull qwen2.5-coder:1.5b
 ```
 
 ---
 
-## 📦 Creating a Repository and Uploading to GitHub
+## 🛡️ Scoring Algorithm
 
-If you're starting from your local project folder and want to push it to GitHub for the first time, follow these steps.
+Each completed review produces four dimension scores and an overall score, all in the range `0–100`.
 
-### Step 1: Create a New Repository on GitHub
+**Deduction table per finding:**
 
-1. Go to [github.com](https://github.com) and log in.
-2. Click the **+** icon in the top-right corner → **New repository**.
-3. Enter a repository name, e.g. `codesageai`.
-4. Choose **Public** or **Private**.
-5. **Do not** initialize with a README, `.gitignore`, or license if you already have local files (to avoid merge conflicts) — leave those boxes unchecked.
-6. Click **Create repository**. GitHub will show you a page with setup commands — keep it open.
+| Severity | Points Deducted |
+|---|---|
+| `critical` | −15 |
+| `high` | −10 |
+| `medium` | −5 |
+| `low` | −2 |
+| `info` | 0 |
 
-### Step 2: Initialize Git in Your Local Project
+**Category → Score dimension mapping:**
 
-From inside your `codesageai/` project folder:
-```bash
-cd codesageai
-git init
+| Finding Category | Affects Score |
+|---|---|
+| `security` | Security Score |
+| `testing` | Testing Score |
+| `maintainability`, `solid`, `design` | Maintainability Score |
+| `performance`, `readability`, `documentation` | Quality Score |
+
+**Overall Score formula (weighted average):**
+
+```
+Overall = (Security × 0.40) + (Maintainability × 0.30) + (Quality × 0.20) + (Testing × 0.10)
 ```
 
-### Step 3: Add a `.gitignore` (Recommended)
+---
 
-Create a `.gitignore` file to avoid committing secrets, dependencies, and build artifacts:
+## 📖 API Reference
+
+Swagger UI is available at `http://localhost/docs` when running via Docker.
+
+### Auth
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/v1/auth/register` | Register new user (first user = admin) |
+| `POST` | `/api/v1/auth/login` | Login — returns access + refresh tokens |
+| `POST` | `/api/v1/auth/refresh` | Issue new tokens using refresh token |
+| `GET` | `/api/v1/auth/me` | Get current user profile |
+| `POST` | `/api/v1/auth/logout` | Logout (logs audit trail) |
+
+### Repositories
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/v1/repositories/` | List all user repositories |
+| `POST` | `/api/v1/repositories/` | Import repo by GitHub URL (clones it) |
+| `GET` | `/api/v1/repositories/{id}` | Get repository details |
+| `DELETE` | `/api/v1/repositories/{id}` | Remove repository + local files |
+| `GET` | `/api/v1/repositories/{id}/reviews` | List reviews for a repository |
+
+### Reviews
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/v1/reviews/{repo_id}` | Trigger full background review |
+| `GET` | `/api/v1/reviews/{id}` | Get review status + scores |
+| `GET` | `/api/v1/reviews/{id}/findings` | Get all findings for a review |
+
+### Pull Requests
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/v1/pull-requests/{repo_id}/review` | Submit git diff for PR review |
+
+### Chat (RAG)
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/v1/chat/sessions/{repo_id}` | List chat sessions for a repository |
+| `POST` | `/api/v1/chat/sessions` | Create a new chat session |
+| `GET` | `/api/v1/chat/sessions/{id}/messages` | Get chat history |
+| `POST` | `/api/v1/chat/sessions/{id}/messages` | Send message + get AI response |
+
+### Admin
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/v1/admin/stats` | System-wide metrics |
+| `GET` | `/api/v1/admin/users` | List all users |
+| `DELETE` | `/api/v1/admin/users/{id}` | Delete a user |
+| `GET` | `/api/v1/admin/audit-logs` | Last 100 audit log entries |
+
+---
+
+## 🧪 Running Tests
+
+### Backend tests (pytest)
+
 ```bash
-cat > .gitignore << 'EOF'
-# Environment
-.env
+cd backend
 
-# Node
-node_modules/
-.next/
+# Activate virtual environment first (manual mode)
+source venv/bin/activate   # macOS/Linux
+# or
+venv\Scripts\activate      # Windows
 
-# Python
-__pycache__/
-*.pyc
-.venv/
-venv/
+# Run all tests
+pytest app/tests/
 
-# Docker
-*.log
+# Run with verbose output
+pytest app/tests/ -v
 
-# OS
-.DS_Store
-EOF
+# Run a specific test file
+pytest app/tests/test_auth.py -v
 ```
 
-### Step 4: Stage and Commit Your Files
+### Run tests inside Docker
 
 ```bash
-git add .
-git commit -m "Initial commit: CodeSage AI project setup"
+docker exec -it codesage_backend pytest app/tests/ -v
 ```
 
-### Step 5: Connect Your Local Repo to GitHub
+---
 
-Copy the remote URL from your new GitHub repo page (HTTPS or SSH), then run:
-```bash
-git remote add origin https://github.com/<your-username>/codesageai.git
-```
-Replace `<your-username>` with your actual GitHub username.
+## 🔍 Troubleshooting
 
-### Step 6: Rename Default Branch to `main` (if needed)
+### Docker containers fail to start
 
 ```bash
-git branch -M main
+# Check logs for a specific service
+docker compose logs backend
+docker compose logs postgres
+docker compose logs ollama
+
+# Rebuild everything from scratch
+docker compose down -v
+docker compose up --build
 ```
 
-### Step 7: Push Your Code to GitHub
+### Backend can't connect to PostgreSQL
+
+- Ensure `postgres` container is healthy before `backend` starts
+- Check `DATABASE_URL` in your `.env` matches your PostgreSQL credentials
+- On manual setup, verify PostgreSQL is running: `pg_ctl status`
+
+### Ollama model not found / review returns empty results
 
 ```bash
-git push -u origin main
+# Check which models are downloaded
+docker exec -it codesage_ollama ollama list
+
+# Pull the missing model
+docker exec -it codesage_ollama ollama pull qwen2.5-coder:7b
+docker exec -it codesage_ollama ollama pull nomic-embed-text
 ```
-- If prompted, log in with your GitHub credentials or a [Personal Access Token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) (GitHub no longer accepts plain passwords over HTTPS for pushes).
-- Alternatively, set up [SSH keys](https://docs.github.com/en/authentication/connecting-to-github-with-ssh) once so you don't need to authenticate on every push.
 
-### Step 8: Verify
+### ChromaDB connection errors (RAG chat not working)
 
-Refresh your repository page on GitHub — your files, including `docker-compose.yml`, `backend/`, and `frontend/`, should now appear there.
-
-### Future Updates
-
-Whenever you make changes locally, push them with:
 ```bash
-git add .
-git commit -m "Describe your changes here"
-git push
+# Check ChromaDB container
+docker compose logs chromadb
+
+# Verify ChromaDB is reachable from backend
+docker exec -it codesage_backend curl http://chromadb:8000/api/v1/heartbeat
 ```
+
+### Repository clone fails
+
+- Ensure the GitHub URL is a valid public repository URL
+- Private repos require SSH key setup or a personal access token embedded in the URL
+- Check that the `backend_repos` Docker volume has sufficient disk space
+
+### Frontend shows blank page or network errors
+
+- Verify Nginx is routing correctly: `docker compose logs nginx`
+- Clear browser cache and localStorage (`F12 → Application → Local Storage → Clear All`)
+- Confirm the backend `/api/v1/` route is reachable: `curl http://localhost/api/v1/`
+
+### Port conflicts
+
+If port `80`, `5432`, `8000`, or `11434` is already in use on your machine, edit `docker-compose.yml` and change the host-side port mapping:
+
+```yaml
+# Example: move nginx to port 8080
+ports:
+  - "8080:80"
+```
+
+---
+
+## 📄 License
+
+MIT License — see [LICENSE](LICENSE) for details.
